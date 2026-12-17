@@ -1,0 +1,84 @@
+import DatabaseSetupNotice from "@/components/DatabaseSetupNotice";
+import { isDatabaseConfigured } from "@/db";
+import { listGalleries, photoUrl } from "@/lib/galleries";
+import Link from "next/link";
+
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const databaseReady = isDatabaseConfigured();
+  const galleries = databaseReady ? await listGalleries() : [];
+
+  return (
+    <main className="mx-auto max-w-7xl px-6 py-14">
+      <section className="animate-rise mb-14 flex flex-col gap-6 border-b border-[#e4ddd0] pb-12 md:flex-row md:items-end md:justify-between">
+        <div className="max-w-2xl">
+          <p className="mb-4 text-xs uppercase tracking-[0.3em] text-[#9a7b4f]">Collezioni fotografiche</p>
+          <h1 className="font-serif text-5xl leading-[1.05] text-[#1d1b18] md:text-6xl">
+            Ogni scatto merita <em className="text-[#9a7b4f]">una storia</em>.
+          </h1>
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#5d5850]">
+            Crea gallerie con titolo e descrizione, sfogliale con eleganza e trasformale in uno slideshow
+            accompagnato dalla tua colonna sonora.
+          </p>
+        </div>
+        <Link
+          href="/galleries/new"
+          className="self-start rounded-full border border-[#1d1b18] px-7 py-3 text-sm tracking-wide transition hover:bg-[#1d1b18] hover:text-[#f6f3ee] md:self-auto"
+        >
+          Pubblica una galleria →
+        </Link>
+      </section>
+
+      {!databaseReady ? (
+        <DatabaseSetupNotice />
+      ) : galleries.length === 0 ? (
+        <div className="animate-rise rounded-3xl border border-dashed border-[#cfc5b4] bg-white/50 px-8 py-24 text-center">
+          <p className="font-serif text-3xl italic text-[#5d5850]">Nessuna galleria ancora.</p>
+          <p className="mt-3 text-[#8a8378]">Inizia creando la tua prima collezione di fotografie.</p>
+          <Link
+            href="/galleries/new"
+            className="mt-8 inline-block rounded-full bg-[#1d1b18] px-6 py-3 text-sm text-[#f6f3ee] hover:bg-[#9a7b4f]"
+          >
+            Crea la prima galleria
+          </Link>
+        </div>
+      ) : (
+        <div className="grid gap-x-8 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+          {galleries.map((g, i) => (
+            <Link
+              key={g.id}
+              href={`/galleries/${g.id}`}
+              className="animate-rise group block"
+              style={{ animationDelay: `${Math.min(i, 8) * 70}ms` }}
+            >
+              <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-[#e9e2d5] shadow-[0_18px_40px_-20px_rgba(29,27,24,0.35)]">
+                {g.coverId ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={photoUrl(g.coverId)}
+                    alt={g.title}
+                    className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="grid h-full place-items-center font-serif text-6xl italic text-[#b9ab92]">
+                    {g.title.charAt(0).toUpperCase()}
+                  </div>
+                )}
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-5 pt-16 text-white">
+                  <span className="text-xs uppercase tracking-[0.2em] text-white/80">
+                    {g.photoCount} {g.photoCount === 1 ? "foto" : "foto"}
+                    {g.musicUrl ? " · ♪ con musica" : ""}
+                  </span>
+                </div>
+              </div>
+              <h2 className="mt-5 font-serif text-2xl text-[#1d1b18] transition group-hover:text-[#9a7b4f]">{g.title}</h2>
+              {g.description && <p className="mt-2 line-clamp-2 text-sm leading-relaxed text-[#5d5850]">{g.description}</p>}
+            </Link>
+          ))}
+        </div>
+      )}
+    </main>
+  );
+}

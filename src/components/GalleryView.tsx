@@ -1,0 +1,435 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { GalleryDetailDTO, PhotoDTO } from "@/lib/galleries";
+
+export default function GalleryView({ gallery }: { gallery: GalleryDetailDTO }) {
+  const router = useRouter();
+  const photos = gallery.photos;
+  const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [message, setMessage] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const flash = (type: "ok" | "err", text: string) => {
+    setMessage({ type, text });
+    setTimeout(() => setMessage(null), 4000);
+  };
+
+  async function uploadFiles(files: FileList | File[]) {
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (list.length === 0) return flash("err", "Seleziona file immagine (JPG, PNG, WebP, GIF, AVIF).");
+    const tooLarge = list.find((file) => file.size > 3 * 1024 * 1024);
+    if (tooLarge) return flash("err", `${tooLarge.name} supera 3 MB: comprimi la foto prima di caricarla.`);
+
+    setUploading(true);
+    let uploaded = 0;
+    for (const file of list) {
+      const form = new FormData();
+      form.append("files", file);
+      const res = await fetch(`/api/galleries/${gallery.id}/photos`, { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setUploading(false);
+        if (uploaded) router.refresh();
+        return flash("err", data.error ?? `Caricate ${uploaded} foto; errore su ${file.name}.`);
+      }
+      uploaded += 1;
+    }
+
+    setUploading(false);
+    flash("ok", `${uploaded} ${uploaded === 1 ? "foto aggiunta" : "foto aggiunte"}`);
+    router.refresh();
+  }
+
+  async function deleteGallery() {
+    if (!confirm(`Eliminare la galleria "${gallery.title}" e tutte le sue foto?`)) return;
+    await fetch(`/api/galleries/${gallery.id}`, { method: "DELETE" });
+    router.push("/");
+    router.refresh();
+  }
+
+  return (
+    <main className="mx-auto max-w-7xl px-6 py-12">
+      <Link href="/" className="text-sm text-[#8a8378] hover:text-[#1d1b18]">← Tutte le gallerie</Link>
+
+      {/* Intestazione */}
+      <section className="animate-rise mt-8 flex flex-col gap-8 border-b border-[#e4ddd0] pb-10 lg:flex-row lg:items-end lg:justify-between">
+        <EditableInfo gallery={gallery} onSaved={() => router.refresh()} />
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href={`/galleries/${gallery.id}/slideshow`}
+            aria-disabled={photos.length === 0}
+            className={`rounded-full bg-[#1d1b18] px-6 py-3 text-sm tracking-wide text-[#f6f3ee] transition hover:bg-[#9a7b4f] ${
+              photos.length === 0 ? "pointer-events-none opacity-40" : ""
+            }`}
+          >
+            ▶ Avvia slideshow
+          </Link>
+          <button
+            onClick={deleteGallery}
+            className="rounded-full border border-[#e0d8c8] px-5 py-3 text-sm text-[#8a3b2e] transition hover:bg-red-50"
+          >
+            Elimina
+          </button>
+        </div>
+      </section>
+
+      <div className="mt-10 grid gap-10 lg:grid-cols-[1fr_340px]">
+        <div>
+          {/* Upload */}
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              if (!uploading) uploadFiles(e.dataTransfer.files);
+            }}
+            onClick={() => !uploading && fileRef.current?.click()}
+            className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
+              dragOver ? "border-[#9a7b4f] bg-[#f1e9da]" : "border-[#d6cbb6] bg-white/60 hover:border-[#9a7b4f]"
+            }`}
+          >
+            <input
+              ref={fileRef}
+              type="file"
+              accept="image/*"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files) uploadFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+            <span className="font-serif text-2xl italic text-[#5d5850]">
+              {uploading ? "Caricamento in corso…" : "Trascina qui le tue foto"}
+            </span>
+            <span className="mt-2 text-sm text-[#8a8378]">oppure clicca per sceglierle · max 3 MB per foto, inviate singolarmente</span>
+          </div>
+
+          {message && (
+            <p
+              className={`animate-rise mt-4 rounded-lg px-4 py-3 text-sm ${
+                message.type === "ok" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"
+              }`}
+            >
+              {message.text}
+            </p>
+          )}
+
+          {/* Griglia */}
+          {photos.length === 0 ? (
+            <p className="mt-16 text-center font-serif text-xl italic text-[#8a8378]">
+              Questa galleria è ancora vuota.
+            </p>
+          ) : (
+            <div className="mt-10 columns-2 gap-4 md:columns-3">
+              {photos.map((p, i) => (
+                <button
+                  key={p.id}
+                  onClick={() => setOpenIndex(i)}
+                  className="group relative mb-4 block w-full break-inside-avoid overflow-hidden rounded-xl bg-[#e9e2d5] text-left shadow-sm"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={p.url}
+                    alt={p.caption || gallery.title}
+                    loading="lazy"
+                    className="w-full transition duration-700 group-hover:scale-[1.03]"
+                  />
+                  <span className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent opacity-0 transition group-hover:opacity-100" />
+                  {p.caption && (
+                    <span className="absolute inset-x-0 bottom-0 translate-y-2 px-3 pb-3 text-sm text-white opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100">
+                      {p.caption}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <aside className="space-y-6">
+          <MusicPanel gallery={gallery} onSaved={() => router.refresh()} />
+        </aside>
+      </div>
+
+      {openIndex !== null && photos[openIndex] && (
+        <Lightbox
+          photos={photos}
+          index={openIndex}
+          title={gallery.title}
+          onIndex={setOpenIndex}
+          onClose={() => setOpenIndex(null)}
+          onChanged={() => router.refresh()}
+        />
+      )}
+    </main>
+  );
+}
+
+function EditableInfo({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(gallery.title);
+  const [description, setDescription] = useState(gallery.description);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    await fetch(`/api/galleries/${gallery.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: title.trim() || gallery.title, description }),
+    });
+    setSaving(false);
+    setEditing(false);
+    onSaved();
+  }
+
+  if (editing) {
+    return (
+      <div className="w-full max-w-2xl space-y-3">
+        <input
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          maxLength={120}
+          className="w-full rounded-xl border border-[#e0d8c8] bg-white px-4 py-2 font-serif text-3xl outline-none focus:border-[#9a7b4f]"
+        />
+        <textarea
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          rows={3}
+          maxLength={2000}
+          className="w-full resize-none rounded-xl border border-[#e0d8c8] bg-white px-4 py-2 outline-none focus:border-[#9a7b4f]"
+        />
+        <div className="flex gap-2">
+          <button onClick={save} disabled={saving} className="rounded-full bg-[#1d1b18] px-5 py-2 text-sm text-white hover:bg-[#9a7b4f]">
+            Salva
+          </button>
+          <button onClick={() => setEditing(false)} className="rounded-full px-5 py-2 text-sm text-[#5d5850] hover:bg-[#ece6da]">
+            Annulla
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-2xl">
+      <p className="text-xs uppercase tracking-[0.3em] text-[#9a7b4f]">
+        {gallery.photos.length} {gallery.photos.length === 1 ? "fotografia" : "fotografie"}
+      </p>
+      <h1 className="mt-3 font-serif text-5xl leading-tight text-[#1d1b18]">{gallery.title}</h1>
+      {gallery.description && <p className="mt-4 text-lg leading-relaxed text-[#5d5850]">{gallery.description}</p>}
+      <button onClick={() => setEditing(true)} className="mt-4 text-sm text-[#9a7b4f] underline-offset-4 hover:underline">
+        Modifica titolo e descrizione
+      </button>
+    </div>
+  );
+}
+
+function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: () => void }) {
+  const [url, setUrl] = useState(gallery.musicUrl);
+  const [name, setName] = useState(gallery.musicTitle);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save(nextUrl: string, nextName: string) {
+    setError(null);
+    setSaving(true);
+    const res = await fetch(`/api/galleries/${gallery.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ musicUrl: nextUrl, musicTitle: nextName }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setSaving(false);
+    if (!res.ok) return setError(data.error ?? "Errore nel salvataggio");
+    onSaved();
+  }
+
+  return (
+    <div className="animate-rise rounded-2xl bg-white p-6 shadow-[0_18px_40px_-24px_rgba(29,27,24,0.3)]">
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-[#f1e9da] text-[#9a7b4f]">♪</span>
+        <div>
+          <h2 className="font-serif text-xl text-[#1d1b18]">Colonna sonora</h2>
+          <p className="text-xs text-[#8a8378]">Usata nello slideshow</p>
+        </div>
+      </div>
+
+      <div className="mt-5 space-y-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-[#5d5850]">Nome brano</span>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Es. Sunset Dreams"
+            className="w-full rounded-lg border border-[#e0d8c8] bg-[#fbfaf7] px-3 py-2 text-sm outline-none focus:border-[#9a7b4f]"
+          />
+        </label>
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-[#5d5850]">URL audio (MP3 / OGG)</span>
+          <input
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://…/brano.mp3"
+            className="w-full rounded-lg border border-[#e0d8c8] bg-[#fbfaf7] px-3 py-2 text-sm outline-none focus:border-[#9a7b4f]"
+          />
+        </label>
+        {error && <p className="text-sm text-red-700">{error}</p>}
+        <div className="flex gap-2">
+          <button
+            onClick={() => save(url.trim(), name.trim())}
+            disabled={saving}
+            className="flex-1 rounded-full bg-[#1d1b18] py-2 text-sm text-white transition hover:bg-[#9a7b4f] disabled:opacity-50"
+          >
+            {saving ? "Salvataggio…" : "Salva musica"}
+          </button>
+          {gallery.musicUrl && (
+            <button
+              onClick={() => {
+                setUrl("");
+                setName("");
+                save("", "");
+              }}
+              className="rounded-full border border-[#e0d8c8] px-4 py-2 text-sm text-[#8a3b2e] hover:bg-red-50"
+            >
+              Rimuovi
+            </button>
+          )}
+        </div>
+      </div>
+
+      {gallery.musicUrl && (
+        <div className="mt-5 border-t border-[#efe9dd] pt-5">
+          <p className="mb-2 truncate text-sm font-medium text-[#3a3631]">♪ {gallery.musicTitle || "Brano"}</p>
+          <audio controls preload="none" src={gallery.musicUrl} className="w-full" />
+        </div>
+      )}
+
+      <details className="mt-5 rounded-lg bg-[#f7f3ea] p-4 text-xs leading-relaxed text-[#5d5850]">
+        <summary className="cursor-pointer font-medium text-[#3a3631]">Dove trovo musica gratuita?</summary>
+        <p className="mt-2">
+          Puoi usare brani royalty-free da siti come Free Music Archive, Pixabay Music o Incompetech. Copia il link
+          diretto al file audio (che termina in .mp3 o .ogg) e incollalo qui.
+        </p>
+      </details>
+    </div>
+  );
+}
+
+function Lightbox({
+  photos,
+  index,
+  title,
+  onIndex,
+  onClose,
+  onChanged,
+}: {
+  photos: PhotoDTO[];
+  index: number;
+  title: string;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+  onChanged: () => void;
+}) {
+  const photo = photos[index];
+  const [caption, setCaption] = useState(photo.caption);
+  const total = photos.length;
+
+  const prev = useCallback(() => onIndex((index - 1 + total) % total), [index, total, onIndex]);
+  const next = useCallback(() => onIndex((index + 1) % total), [index, total, onIndex]);
+
+  useEffect(() => setCaption(photo.caption), [photo.id, photo.caption]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.key === "ArrowLeft") prev();
+      if (e.key === "ArrowRight") next();
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [prev, next, onClose]);
+
+  async function saveCaption() {
+    if (caption === photo.caption) return;
+    await fetch(`/api/photos/${photo.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ caption }),
+    });
+    onChanged();
+  }
+
+  async function removePhoto() {
+    if (!confirm("Eliminare questa foto?")) return;
+    await fetch(`/api/photos/${photo.id}`, { method: "DELETE" });
+    if (total <= 1) onClose();
+    else onIndex(index >= total - 1 ? index - 1 : index);
+    onChanged();
+  }
+
+  return (
+    <div className="animate-fade-in fixed inset-0 z-50 flex flex-col bg-[#0f0e0c]/95 text-white backdrop-blur-sm">
+      <div className="flex items-center justify-between px-6 py-4 text-sm text-white/70">
+        <span className="font-serif italic">{title}</span>
+        <span>
+          {index + 1} / {total}
+        </span>
+        <div className="flex gap-2">
+          <button onClick={removePhoto} className="rounded-full px-4 py-2 hover:bg-white/10">
+            Elimina
+          </button>
+          <button onClick={onClose} className="rounded-full px-4 py-2 hover:bg-white/10" aria-label="Chiudi">
+            ✕ Chiudi
+          </button>
+        </div>
+      </div>
+
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-16">
+        <button
+          onClick={prev}
+          aria-label="Precedente"
+          className="absolute left-4 grid h-12 w-12 place-items-center rounded-full bg-white/10 text-2xl transition hover:bg-white/20"
+        >
+          ‹
+        </button>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img key={photo.id} src={photo.url} alt={photo.caption} className="animate-fade-in max-h-full max-w-full object-contain" />
+        <button
+          onClick={next}
+          aria-label="Successiva"
+          className="absolute right-4 grid h-12 w-12 place-items-center rounded-full bg-white/10 text-2xl transition hover:bg-white/20"
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="px-6 py-5">
+        <input
+          value={caption}
+          onChange={(e) => setCaption(e.target.value)}
+          onBlur={saveCaption}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+          placeholder="Aggiungi una didascalia…"
+          maxLength={200}
+          className="mx-auto block w-full max-w-xl bg-transparent text-center font-serif text-lg text-white/90 placeholder:text-white/30 outline-none"
+        />
+      </div>
+    </div>
+  );
+}
