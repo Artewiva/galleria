@@ -1,0 +1,23 @@
+# Dipendenze e build
+node_modules/
+.next/
+out/
+build/
+
+# Variabili d'ambiente: mai committare le credenziali del database.
+# `vercel env pull .env.local` crea un file con le URL reali (password inclusa).
+.env
+.env.local
+.env*.local
+!.env.example
+
+# Stato del collegamento Vercel (contiene projectId/orgId locali)
+.vercel/
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Log e sistema
+*.log
+.DS_Store
