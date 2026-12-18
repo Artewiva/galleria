@@ -19,7 +19,16 @@ export default async function GalleryPage({ params }: { params: Promise<{ id: st
     );
   }
 
-  const gallery = await getGalleryDetail(numId);
+  let gallery: Awaited<ReturnType<typeof getGalleryDetail>>;
+  try {
+    gallery = await getGalleryDetail(numId);
+  } catch {
+    return (
+      <main className="min-h-[70vh] px-6 py-12">
+        <DatabaseSetupNotice variant="unreachable" />
+      </main>
+    );
+  }
   if (!gallery) notFound();
 
   return <GalleryView gallery={gallery} />;

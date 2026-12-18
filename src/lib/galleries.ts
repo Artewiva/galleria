@@ -38,8 +38,11 @@ export async function listGalleries(): Promise<GalleryDTO[]> {
       musicUrl: galleries.musicUrl,
       musicTitle: galleries.musicTitle,
       createdAt: galleries.createdAt,
-      photoCount: sql<number>`(select count(*)::int from ${photos} where ${photos.galleryId} = ${galleries.id})`,
-      coverId: sql<number | null>`(select p.id from ${photos} p where p.gallery_id = ${galleries.id} order by p.position asc, p.id asc limit 1)`,
+      // Le colonne vanno qualificate a mano: nelle sottoquery correlate un
+      // `"id"` non qualificato verrebbe risolto sulla tabella interna
+      // (`photos`), non su `galleries`.
+      photoCount: sql<number>`(select count(*)::int from "photos" where "photos"."gallery_id" = "galleries"."id")`,
+      coverId: sql<number | null>`(select "p"."id" from "photos" "p" where "p"."gallery_id" = "galleries"."id" order by "p"."position" asc, "p"."id" asc limit 1)`,
     })
     .from(galleries)
     .orderBy(desc(galleries.createdAt));

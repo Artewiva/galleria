@@ -7,7 +7,18 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const databaseReady = isDatabaseConfigured();
-  const galleries = databaseReady ? await listGalleries() : [];
+
+  // Un DATABASE_URL impostato ma non raggiungibile non deve produrre un 500
+  // secco: meglio mostrare un avviso con le istruzioni.
+  let galleries: Awaited<ReturnType<typeof listGalleries>> = [];
+  let databaseError = false;
+  if (databaseReady) {
+    try {
+      galleries = await listGalleries();
+    } catch {
+      databaseError = true;
+    }
+  }
 
   return (
     <main className="mx-auto max-w-7xl px-6 py-14">
@@ -30,7 +41,9 @@ export default async function HomePage() {
         </Link>
       </section>
 
-      {!databaseReady ? (
+      {databaseError ? (
+        <DatabaseSetupNotice variant="unreachable" />
+      ) : !databaseReady ? (
         <DatabaseSetupNotice />
       ) : galleries.length === 0 ? (
         <div className="animate-rise rounded-3xl border border-dashed border-[#cfc5b4] bg-white/50 px-8 py-24 text-center">
