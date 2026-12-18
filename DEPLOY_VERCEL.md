@@ -84,6 +84,8 @@ Esiti attesi di `GET /api/health`:
 | `500` con "Connessione al database non riuscita" | URL sbagliata, password/encoding errati, SSL non consentito, host non raggiungibile | Ricopia la stringa dal provider, controlla `?sslmode=require` |
 | `500` con "schema assente" | Database ok ma tabelle mancanti | Esegui il punto 2 |
 
+Ogni risposta di `/api/health` include un blocco `deployment` con `environment` (`production`/`preview`/`development`/`locale`), `commit`, `branch` e la **presenza** delle variabili `DATABASE_URL`, `POSTGRES_URL`, `DATABASE_URL_UNPOOLED`, `POSTGRES_URL_UNPOOLED` (solo `true`/`false`, mai i valori). Serve a distinguere "variabile mai salvata", "salvata ma su un altro ambiente" e "deploy precedente al salvataggio". Le stesse informazioni compaiono nell'avviso in home quando il database non è configurato.
+
 ## Risoluzione dei problemi
 
 ### La build si ferma su `Collecting page data` (es. `/api/galleries/[id]/photos`)

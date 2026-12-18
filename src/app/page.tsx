@@ -1,5 +1,6 @@
 import DatabaseSetupNotice from "@/components/DatabaseSetupNotice";
 import { isDatabaseConfigured } from "@/db";
+import { deploymentInfo } from "@/lib/diagnostics";
 import { listGalleries, photoUrl } from "@/lib/galleries";
 import Link from "next/link";
 
@@ -42,9 +43,9 @@ export default async function HomePage() {
       </section>
 
       {databaseError ? (
-        <DatabaseSetupNotice variant="unreachable" />
+        <DatabaseSetupNotice variant="unreachable" info={deploymentInfo()} />
       ) : !databaseReady ? (
-        <DatabaseSetupNotice />
+        <DatabaseSetupNotice info={deploymentInfo()} />
       ) : galleries.length === 0 ? (
         <div className="animate-rise rounded-3xl border border-dashed border-[#cfc5b4] bg-white/50 px-8 py-24 text-center">
           <p className="font-serif text-3xl italic text-[#5d5850]">Nessuna galleria ancora.</p>

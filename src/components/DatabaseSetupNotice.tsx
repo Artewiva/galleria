@@ -1,11 +1,60 @@
+import { presentVariables, type DeploymentInfo } from "@/lib/diagnostics";
 import Link from "next/link";
 
 type Props = {
   /** "missing" = variabile assente; "unreachable" = variabile presente ma DB non risponde. */
   variant?: "missing" | "unreachable";
+  /** Diagnostica del deploy corrente (solo presenza variabili, mai i valori). */
+  info?: DeploymentInfo;
 };
 
-export default function DatabaseSetupNotice({ variant = "missing" }: Props) {
+function Diagnostics({ variant, info }: { variant: "missing" | "unreachable"; info: DeploymentInfo }) {
+  if (info.environment === "locale") return null;
+
+  const present = presentVariables(info);
+  const ambiente = info.environment === "production" ? "Production" : info.environment === "preview" ? "Preview" : "Development";
+
+  return (
+    <div className="mt-5 rounded-xl border border-[#e8dcc4] bg-white/70 p-4 text-sm leading-relaxed text-[#5d5850]">
+      <p className="mb-2 text-xs uppercase tracking-[0.2em] text-[#9a7b4f]">Diagnostica di questo deploy</p>
+      <ul className="space-y-1">
+        <li>
+          Ambiente: <strong>{ambiente}</strong>
+          {info.commit ? (
+            <>
+              {" · commit "}
+              <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">{info.commit}</code>
+              {info.branch ? ` (${info.branch})` : ""}
+            </>
+          ) : null}
+        </li>
+        <li>
+          Variabili del database viste:{" "}
+          {present.length === 0 ? (
+            <strong className="text-red-700">nessuna</strong>
+          ) : (
+            <strong>{present.join(", ")}</strong>
+          )}
+        </li>
+      </ul>
+      {variant === "missing" ? (
+        <p className="mt-2">
+          Se hai appena salvato la variabile su Vercel, questo deploy è <strong>precedente</strong>: un deploy creato
+          prima non riceve le nuove variabili. Vai su <strong>Deployments</strong> → <strong>⋯</strong> →{" "}
+          <strong>Redeploy</strong>. Se la variabile non compare nemmeno nella schermata{" "}
+          <strong>Settings → Environment Variables</strong> del progetto, non è ancora stata salvata.
+        </p>
+      ) : (
+        <p className="mt-2">
+          La variabile c&apos;è ma la connessione non riesce: ricopia la stringa dal provider (password inclusa,
+          caratteri speciali codificati) e verifica il parametro <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">?sslmode=require</code>.
+        </p>
+      )}
+    </div>
+  );
+}
+
+export default function DatabaseSetupNotice({ variant = "missing", info }: Props) {
   const unreachable = variant === "unreachable";
 
   return (
@@ -45,6 +94,7 @@ export default function DatabaseSetupNotice({ variant = "missing" }: Props) {
           </p>
         </>
       )}
+      {info ? <Diagnostics variant={variant} info={info} /> : null}
       <Link href="/" className="mt-5 inline-block text-sm text-[#9a7b4f] underline underline-offset-4">
         Ricarica la pagina
       </Link>

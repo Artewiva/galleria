@@ -75,6 +75,8 @@ postgresql://utente:password@host:6543/postgres?sslmode=require
 2. Devi vedere: `{"ok":true,"variable":"DATABASE_URL"}` (oppure `"POSTGRES_URL"` se hai usato il Percorso A).
 3. Apri la home `https://IL-TUO-PROGETTO.vercel.app`: l'avviso giallo sparisce e puoi creare la prima galleria.
 
+Se non torna `{"ok":true}`, la risposta contiene anche un blocco `deployment` con **ambiente** (`production`/`preview`), **commit** e **quali variabili il deploy vede**. È il modo più veloce per capire se stai guardando un deploy vecchio: copia e incolla quella risposta e il problema si vede subito.
+
 ## Se non funziona
 
 | Cosa vedi su `/api/health` | Cosa significa | Cosa fare |

@@ -1,16 +1,28 @@
 import {
   databaseEnvVarName,
-  databaseUnavailableResponse,
+  databaseSetupMessage,
   db,
   ensureSchema,
   isDatabaseConfigured,
 } from "@/db";
+import { deploymentInfo } from "@/lib/diagnostics";
 import { sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  if (!isDatabaseConfigured()) return databaseUnavailableResponse();
+  const deployment = deploymentInfo();
+
+  if (!isDatabaseConfigured()) {
+    // 503 con la diagnostica: presenza delle variabili, ambiente e commit.
+    // Serve a capire in un colpo se il deploy sta guardando un altro ambiente
+    // o se le variabili sono state salvate dopo la creazione di questo deploy.
+    return Response.json(
+      { ok: false, variable: null, deployment, error: databaseSetupMessage },
+      { status: 503 },
+    );
+  }
+
   const variable = databaseEnvVarName();
 
   try {
@@ -20,6 +32,7 @@ export async function GET() {
       {
         ok: false,
         variable,
+        deployment,
         error: "Connessione al database non riuscita: controlla che la stringa sia completa e includa ?sslmode=require.",
       },
       { status: 500 },
@@ -35,6 +48,7 @@ export async function GET() {
       {
         ok: false,
         variable,
+        deployment,
         error:
           "Database raggiungibile ma tabelle assenti e non creabili (permessi insufficienti): esegui `npm run db:push` o incolla drizzle/0000_init.sql nell'SQL editor del provider.",
       },
@@ -42,5 +56,5 @@ export async function GET() {
     );
   }
 
-  return Response.json({ ok: true, variable });
+  return Response.json({ ok: true, variable, deployment });
 }
