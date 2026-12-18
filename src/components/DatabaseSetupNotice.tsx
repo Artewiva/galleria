@@ -39,11 +39,9 @@ export default function DatabaseSetupNotice({ variant = "missing" }: Props) {
             <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">DATABASE_URL</code> e ridistribuisci il progetto.
           </p>
           <p className="mt-3 text-sm leading-relaxed text-[#5d5850]">
-            Dopo aver collegato il database, applica lo schema con{" "}
-            <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">npm run db:push</code> (oppure incolla{" "}
-            <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">drizzle/0000_init.sql</code> nell&apos;SQL editor del
-            provider). Le istruzioni complete sono in{" "}
-            <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">DEPLOY_VERCEL.md</code>.
+            Le tabelle vengono create automaticamente al primo accesso (non serve eseguire SQL a mano). Trovi la
+            procedura passo per passo in{" "}
+            <code className="rounded bg-[#f1e9da] px-1.5 py-0.5">GUIDA_VERCEL_SEMPLICE.md</code>.
           </p>
         </>
       )}

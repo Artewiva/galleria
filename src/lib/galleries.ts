@@ -1,4 +1,4 @@
-import { db } from "@/db";
+import { db, ensureSchema } from "@/db";
 import { galleries, photos } from "@/db/schema";
 import { asc, desc, eq, sql } from "drizzle-orm";
 
@@ -30,6 +30,7 @@ export function photoUrl(id: number) {
 }
 
 export async function listGalleries(): Promise<GalleryDTO[]> {
+  await ensureSchema();
   const rows = await db
     .select({
       id: galleries.id,
@@ -51,6 +52,7 @@ export async function listGalleries(): Promise<GalleryDTO[]> {
 }
 
 export async function getGalleryDetail(id: number): Promise<GalleryDetailDTO | null> {
+  await ensureSchema();
   const [g] = await db.select().from(galleries).where(eq(galleries.id, id)).limit(1);
   if (!g) return null;
 

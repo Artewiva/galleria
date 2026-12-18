@@ -1,9 +1,11 @@
 # Deploy su Vercel
 
+> **Guida breve e passo-passo:** `GUIDA_VERCEL_SEMPLICE.md`. Questo file è il riferimento tecnico completo (pooled vs diretta, `db:push`, troubleshooting dei log).
+
 Due cose sono indipendenti e vanno fatte entrambe:
 
 1. **Variabili d'ambiente** sul progetto Vercel (`DATABASE_URL` verso un PostgreSQL ospitato, non `localhost`).
-2. **Schema applicato** sul database (`galleries` e `photos`), altrimenti le pagine rispondono `500` anche se la build è verde.
+2. **Schema presente** sul database: le tabelle `galleries` e `photos` vengono create automaticamente al primo accesso, ma se l'utente non ha i permessi di scrittura le pagine rispondono `500` anche con la build verde.
 
 La `build` invece **non richiede il database**: se la variabile manca, la home mostra l'avviso di configurazione e le API rispondono `503` con un messaggio esplicito. Se la build fallisce, quindi, la causa non è quasi mai l'assenza di `DATABASE_URL`.
 
@@ -45,9 +47,11 @@ Non usare `localhost` e non inserire URL nel codice o in file committati.
 
 > **Pooled vs diretta:** le Vercel Functions sono serverless e aprono molte connessioni brevi: per l'app usa sempre l'URL pooled. Per `drizzle-kit push` usa invece l'URL diretta, perché le migrazioni non devono passare da PgBouncer. `drizzle.config.ts` preferisce già `DATABASE_URL_UNPOOLED` / `POSTGRES_URL_UNPOOLED`.
 
-## 2. Applica lo schema una volta
+## 2. Applica lo schema (di norma automatico)
 
-Tre strade equivalenti:
+**Non serve fare nulla:** al primo accesso l'app crea le tabelle mancanti con `ensureSchema()` (`src/db/index.ts`), in modo idempotente. Se l'utente del database non ha i permessi di `CREATE TABLE`, `/api/health` risponde `500` con l'indicazione di usare una delle strade qui sotto. Disattivabile con `GALLERIA_AUTO_SCHEMA=0` se preferisci gestire lo schema solo con Drizzle.
+
+Tre strade equivalenti per applicarlo manualmente:
 
 - **SQL a mano (nessun tooling):** incolla il contenuto di `drizzle/0000_init.sql` nell'SQL editor del provider (Supabase, Neon, ecc.).
 - **Da terminale con le variabili Vercel:**
