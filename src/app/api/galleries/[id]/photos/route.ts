@@ -1,4 +1,4 @@
-import { databaseUnavailableResponse, db, isDatabaseConfigured } from "@/db";
+import { databaseUnavailableResponse, db, ensureSchema, isDatabaseConfigured } from "@/db";
 import { galleries, photos } from "@/db/schema";
 import { eq, sql } from "drizzle-orm";
 
@@ -18,6 +18,7 @@ export async function POST(request: Request, ctx: Ctx) {
     return Response.json({ error: "ID non valido" }, { status: 400 });
   }
   if (!isDatabaseConfigured()) return databaseUnavailableResponse();
+  await ensureSchema();
 
   const [exists] = await db.select({ id: galleries.id }).from(galleries).where(eq(galleries.id, galleryId)).limit(1);
   if (!exists) return Response.json({ error: "Galleria non trovata" }, { status: 404 });

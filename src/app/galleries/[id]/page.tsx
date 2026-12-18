@@ -1,6 +1,7 @@
 import DatabaseSetupNotice from "@/components/DatabaseSetupNotice";
 import GalleryView from "@/components/GalleryView";
 import { isDatabaseConfigured } from "@/db";
+import { deploymentInfo } from "@/lib/diagnostics";
 import { getGalleryDetail } from "@/lib/galleries";
 import { notFound } from "next/navigation";
 
@@ -14,12 +15,21 @@ export default async function GalleryPage({ params }: { params: Promise<{ id: st
   if (!isDatabaseConfigured()) {
     return (
       <main className="min-h-[70vh] px-6 py-12">
-        <DatabaseSetupNotice />
+        <DatabaseSetupNotice info={deploymentInfo()} />
       </main>
     );
   }
 
-  const gallery = await getGalleryDetail(numId);
+  let gallery: Awaited<ReturnType<typeof getGalleryDetail>>;
+  try {
+    gallery = await getGalleryDetail(numId);
+  } catch {
+    return (
+      <main className="min-h-[70vh] px-6 py-12">
+        <DatabaseSetupNotice variant="unreachable" info={deploymentInfo()} />
+      </main>
+    );
+  }
   if (!gallery) notFound();
 
   return <GalleryView gallery={gallery} />;

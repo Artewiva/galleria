@@ -1,4 +1,4 @@
-import { databaseUnavailableResponse, db, isDatabaseConfigured } from "@/db";
+import { databaseUnavailableResponse, db, ensureSchema, isDatabaseConfigured } from "@/db";
 import { galleries } from "@/db/schema";
 import { listGalleries } from "@/lib/galleries";
 import { z } from "zod";
@@ -17,6 +17,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   if (!isDatabaseConfigured()) return databaseUnavailableResponse();
+  await ensureSchema();
   const body = await request.json().catch(() => null);
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {

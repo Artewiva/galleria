@@ -1,5 +1,6 @@
 import { attachDatabasePool } from "@vercel/functions";
 import { drizzle } from "drizzle-orm/node-postgres";
+import { sql } from "drizzle-orm";
 import { Pool } from "pg";
 
 type Database = ReturnType<typeof drizzle>;
@@ -29,6 +30,13 @@ function getDatabaseUrl() {
 
 export function isDatabaseConfigured() {
   return Boolean(getDatabaseUrl());
+}
+
+/** Nome della variabile d'ambiente in uso, utile per la diagnostica (non espone l'URL). */
+export function databaseEnvVarName() {
+  if (process.env.DATABASE_URL?.trim()) return "DATABASE_URL";
+  if (process.env.POSTGRES_URL?.trim()) return "POSTGRES_URL";
+  return null;
 }
 
 export const databaseSetupMessage =
@@ -80,3 +88,67 @@ export const db = new Proxy({} as Database, {
     return typeof value === "function" ? value.bind(database) : value;
   },
 });
+
+// Schema iniziale, identico a `drizzle/0000_init.sql` ma idempotente: così dopo
+// aver collegato il database non serve eseguire `db:push` o incollare SQL a
+// mano. `npm run db:push` resta il modo corretto per le modifiche successive.
+const SCHEMA_STATEMENTS = [
+  `create table if not exists "galleries" (
+     "id" serial primary key not null,
+     "title" text not null,
+     "description" text default '' not null,
+     "music_url" text default '' not null,
+     "music_title" text default '' not null,
+     "created_at" timestamp with time zone default now() not null
+   )`,
+  `create table if not exists "photos" (
+     "id" serial primary key not null,
+     "gallery_id" integer not null references "galleries"("id") on delete cascade,
+     "caption" text default '' not null,
+     "mime" text default 'image/jpeg' not null,
+     "data" bytea not null,
+     "position" integer default 0 not null,
+     "created_at" timestamp with time zone default now() not null
+   )`,
+];
+
+let schemaPromise: Promise<void> | null = null;
+
+async function hasSchema() {
+  const result = (await db.execute(
+    sql`select to_regclass('public.galleries') is not null as present`,
+  )) as unknown as { rows?: Array<{ present?: boolean }> };
+  return result.rows?.[0]?.present === true;
+}
+
+async function createSchemaIfMissing() {
+  // Una sola query di controllo per processo: se le tabelle esistono non
+  // scriviamo nulla sul database.
+  if (await hasSchema()) return;
+  try {
+    for (const statement of SCHEMA_STATEMENTS) {
+      await db.execute(sql.raw(statement));
+    }
+  } catch (error) {
+    // Se due istanze creano le tabelle insieme, una delle due può fallire: se
+    // ora lo schema c'è, per noi è comunque un successo.
+    if (await hasSchema().catch(() => false)) return;
+    throw error;
+  }
+  console.info("Schema iniziale creato (tabelle galleries e photos).");
+}
+
+/**
+ * Garantisce che le tabelle esistano. Idempotente, eseguito una volta per
+ * processo. Disattivabile con `GALLERIA_AUTO_SCHEMA=0` se preferisci gestire
+ * lo schema solo con Drizzle.
+ */
+export function ensureSchema(): Promise<void> {
+  if (process.env.GALLERIA_AUTO_SCHEMA === "0") return Promise.resolve();
+  schemaPromise ??= createSchemaIfMissing().catch((error: unknown) => {
+    schemaPromise = null; // riprova alla richiesta successiva
+    throw error;
+  });
+  return schemaPromise;
+}
+
