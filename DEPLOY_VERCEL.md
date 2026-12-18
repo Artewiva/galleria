@@ -102,6 +102,19 @@ Per capire la causa serve **la parte finale completa del log**, non solo l'ultim
 
 Se il deploy fallito è vecchio, verifica che Vercel stia buildando il commit più recente (`Deployments` → il deploy in cima deve corrispondere all'ultimo commit del branch) e rilancia con **Redeploy**.
 
+### Warning che compaiono nel log ma NON sono errori
+
+Un log di build Vercel inizia spesso con queste righe. Sono tutte **avvisi** e non fermano la build; l'errore vero, se c'è, sta più in basso (`Error:`, `Failed to compile`).
+
+| Riga del log | Cosa significa | Cosa fare |
+| --- | --- | --- |
+| `npm warn Unknown env config "cache-dir"` | Vercel passa a npm un'opzione che npm 12 non riconosce più | Niente |
+| `npm warn install-scripts … esbuild@… (postinstall: node install.js)` | npm 12 blocca per default gli script di install non approvati | Niente: è già autorizzato in `package.json` → `allowScripts`; `esbuild` funziona anche senza (usa i binari delle optional dependencies) |
+| `[DEP0205] DeprecationWarning: module.register()` | API ESM deprecata, usata internamente dai tool | Niente |
+| `npm warn deprecated @esbuild-kit/…`, `eslint@…` | Pacchetti dev non più mantenuti, usati solo da `drizzle-kit` | Niente |
+
+Verificato in locale con npm 12.2.3: `npm ci` + `next build` a posto sia con gli script bloccati sia con `allowScripts` approvato; e con gli script bloccati `esbuild --version` e un bundle funzionano comunque.
+
 ### Altri errori
 
 - **`drizzle-kit` dice "Imposta DATABASE_URL…"**: `.env.local` non è stato scaricato o è vuoto. Ripeti `npx vercel env pull .env.local`.
@@ -113,4 +126,4 @@ Se il deploy fallito è vecchio, verifica che Vercel stia buildando il commit pi
 - Le immagini caricate tramite la route dell'app sono limitate a 3 MB ciascuna e inviate una per richiesta.
 - La build non richiede una connessione al database; se la variabile manca, la home mostra l'avviso di configurazione e le API restituiscono `503`.
 - `drizzle/` contiene la migrazione SQL generata dallo schema (`drizzle/0000_init.sql`): è la sorgente di verità da incollare nel provider o da applicare con Drizzle.
-- Non esiste alcun `.npmrc` in questo repo: se in un log compariva un `postinstall` di `esbuild` bloccato, era un'impostazione dell'ambiente di build, non del progetto.
+- Gli script di install di `esbuild` sono autorizzati in `package.json` (`allowScripts`): l'ambiente Vercel usa npm 12, che di default li blocca con un warning. Sono dipendenze di `drizzle-kit`/`tsx`, non della build Next, quindi anche bloccati non cambierebbero nulla.
