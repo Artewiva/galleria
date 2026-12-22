@@ -17,9 +17,14 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
   const [showUi, setShowUi] = useState(true);
   const [started, setStarted] = useState(false);
   const [progressKey, setProgressKey] = useState(0);
+  // `null` = nessun problema; gli altri valori descrivono perché la musica
+  // non si sente, così il problema è visibile invece di uno slideshow muto.
+  const [musicProblem, setMusicProblem] = useState<"blocked" | "unavailable" | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasMusic = Boolean(gallery.musicUrl);
+  // Sorgente riproducibile: URL esterno diretto oppure file caricato.
+  const musicSrc = gallery.musicSrc;
+  const hasMusic = Boolean(musicSrc);
 
   const next = useCallback(() => {
     setIndex((i) => (total ? (i + 1) % total : 0));
@@ -52,12 +57,33 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
     a.volume = volume;
   }, [volume]);
 
-  useEffect(() => {
+  // Avvia la musica. Va chiamato, quando possibile, dentro il gestore del
+  // click/tasto: Safari (e i contesti con politiche di autoplay strette)
+  // accettano `play()` solo se nasce direttamente dal gesto dell'utente,
+  // mentre un `play()` lanciato in un effetto post-render viene bloccato e
+  // lo slideshow resta muto. Gli errori non sono ingoiati: li mostriamo nei
+  // controlli («Musica bloccata» / «Musica non disponibile»).
+  const tryPlayMusic = useCallback(() => {
     const a = audioRef.current;
-    if (!a || !hasMusic) return;
-    if (playing && musicOn) a.play().catch(() => {});
-    else a.pause();
-  }, [playing, musicOn, hasMusic]);
+    if (!a) return;
+    a.play().catch((error: unknown) => {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "AbortError") return; // interrotto da pause()/un nuovo play(): normale
+      setMusicProblem(name === "NotAllowedError" ? "blocked" : "unavailable");
+    });
+  }, []);
+
+  const pauseMusic = useCallback(() => {
+    audioRef.current?.pause();
+  }, []);
+
+  // Rete di sicurezza: se cambia la sorgente mentre si suona, riparte; gli
+  // avvii normali passano dai gestori (click/tasto) qui sotto.
+  useEffect(() => {
+    if (!hasMusic) return;
+    if (playing && musicOn) tryPlayMusic();
+    else pauseMusic();
+  }, [playing, musicOn, hasMusic, musicSrc, tryPlayMusic, pauseMusic]);
 
   // Nascondi i controlli dopo inattività
   const wake = useCallback(() => {
@@ -75,19 +101,31 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
     };
   }, [wake]);
 
-  const start = useCallback(() => {
-    setStarted(true);
-    setPlaying(true);
-    setProgressKey((k) => k + 1);
-  }, []);
+  // Play/pausa: la musica parte qui, nel gesto (click, tocco o spazio),
+  // così anche Safari — che blocca i `play()` post-render — la fa partire.
+  const togglePlay = useCallback(() => {
+    if (!started) {
+      setStarted(true);
+      setPlaying(true);
+      setProgressKey((k) => k + 1);
+      if (musicOn) tryPlayMusic();
+      return;
+    }
+    const nextPlaying = !playing;
+    setPlaying(nextPlaying);
+    if (nextPlaying) {
+      if (musicOn) tryPlayMusic();
+    } else {
+      pauseMusic();
+    }
+  }, [started, playing, musicOn, tryPlayMusic, pauseMusic]);
 
   // Scorciatoie da tastiera
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === " ") {
         e.preventDefault();
-        if (!started) start();
-        else setPlaying((p) => !p);
+        togglePlay();
       }
       if (e.key === "ArrowRight") next();
       if (e.key === "ArrowLeft") prev();
@@ -100,7 +138,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [started, start, next, prev, gallery.id]);
+  }, [togglePlay, next, prev, gallery.id]);
 
   if (total === 0) {
     return (
@@ -122,7 +160,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
       className="fixed inset-0 z-[60] overflow-hidden bg-[#0a0909] text-white select-none"
       onMouseMove={wake}
       onTouchStart={wake}
-      onClick={() => (started ? setPlaying((p) => !p) : start())}
+      onClick={togglePlay}
       style={{ cursor: showUi ? "default" : "none" }}
     >
       {/* Sfondo sfocato */}
@@ -197,7 +235,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
         <div className="flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/10 bg-black/55 px-4 py-2 text-sm shadow-2xl backdrop-blur-xl md:gap-4">
           <Btn onClick={prev} label="Precedente">‹</Btn>
           <button
-            onClick={() => (started ? setPlaying((p) => !p) : start())}
+            onClick={togglePlay}
             className="grid h-12 w-12 place-items-center rounded-full bg-[#c9a86a] text-xl text-[#0a0909] transition hover:scale-105"
             aria-label={playing ? "Pausa" : "Riproduci"}
           >
@@ -228,8 +266,33 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
           {hasMusic && (
             <>
               <span className="mx-1 hidden h-6 w-px bg-white/15 md:block" />
+              {musicProblem && (
+                <button
+                  onClick={() => {
+                    // Riprova da capo, dentro il click: ricarica la sorgente
+                    // e tenta di nuovo (è un gesto utente, quindi ammesso).
+                    setMusicProblem(null);
+                    audioRef.current?.load();
+                    tryPlayMusic();
+                  }}
+                  className="rounded-full bg-red-500/20 px-3 py-2 text-red-200 transition hover:bg-red-500/30"
+                  title={
+                    musicProblem === "blocked"
+                      ? "Il browser ha bloccato l'avvio automatico della musica: premi qui (o ▶) per riprovare."
+                      : "Il brano salvato non si carica: probabilmente è il link della pagina (es. Pixabay), non il file audio. Torna alla galleria e carica il file MP3 o incolla il link diretto (.mp3/.ogg)."
+                  }
+                >
+                  ♪ {musicProblem === "blocked" ? "Musica bloccata" : "Musica non disponibile"}
+                </button>
+              )}
               <button
-                onClick={() => setMusicOn((m) => !m)}
+                onClick={() => {
+                  const nextMusicOn = !musicOn;
+                  setMusicOn(nextMusicOn);
+                  // Anche qui: partenza dentro il click, non nell'effetto.
+                  if (nextMusicOn && playing) tryPlayMusic();
+                  else if (!nextMusicOn) pauseMusic();
+                }}
                 className={`rounded-full px-4 py-2 transition ${musicOn ? "bg-white/15" : "bg-white/5 text-white/50"}`}
                 aria-label="Musica"
               >
@@ -245,7 +308,21 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
                 className="w-24 accent-[#c9a86a]"
                 aria-label="Volume"
               />
-              <audio ref={audioRef} src={gallery.musicUrl} loop preload="auto" />
+              <audio
+                key={musicSrc}
+                ref={audioRef}
+                src={musicSrc}
+                loop
+                preload="auto"
+                onLoadedMetadata={() => setMusicProblem(null)}
+                onCanPlay={(e) => {
+                  setMusicProblem(null);
+                  // Se la sorgente è (ri)caricata mentre lo slideshow gira,
+                  // la musica deve ripartire da sola.
+                  if (playing && musicOn && e.currentTarget.paused) tryPlayMusic();
+                }}
+                onError={() => setMusicProblem("unavailable")}
+              />
             </>
           )}
 
@@ -274,7 +351,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
             <p className="font-serif text-4xl italic">{gallery.title}</p>
             <p className="mt-4 text-sm uppercase tracking-[0.3em] text-white/60">
               Clicca o premi spazio per iniziare
-              {hasMusic ? " · con musica" : ""}
+              {hasMusic ? (musicProblem === "unavailable" ? " · musica non disponibile" : " · con musica") : ""}
             </p>
           </div>
         </div>

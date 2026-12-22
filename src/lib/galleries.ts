@@ -14,8 +14,17 @@ export type GalleryDTO = {
   id: number;
   title: string;
   description: string;
+  /** URL esterno salvato (`''` se la musica è un file caricato, o assente). */
   musicUrl: string;
   musicTitle: string;
+  /**
+   * Sorgente effettivamente riproducibile dal player: l'URL esterno, oppure
+   * l'endpoint interno quando è stato caricato un file audio (`''` se non
+   * c'è musica).
+   */
+  musicSrc: string;
+  hasMusic: boolean;
+  hasUploadedMusic: boolean;
   createdAt: string;
   photoCount: number;
   coverId: number | null;
@@ -29,6 +38,20 @@ export function photoUrl(id: number) {
   return `/api/photos/${id}/image`;
 }
 
+/** Endpoint che serve il file audio caricato per questa galleria. */
+export function musicStreamUrl(galleryId: number) {
+  return `/api/galleries/${galleryId}/music`;
+}
+
+function musicFields(id: number, musicUrl: string, hasUploadedMusic: boolean) {
+  return {
+    musicUrl,
+    musicSrc: hasUploadedMusic ? musicStreamUrl(id) : musicUrl,
+    hasMusic: hasUploadedMusic || Boolean(musicUrl),
+    hasUploadedMusic,
+  };
+}
+
 export async function listGalleries(): Promise<GalleryDTO[]> {
   await ensureSchema();
   const rows = await db
@@ -38,6 +61,8 @@ export async function listGalleries(): Promise<GalleryDTO[]> {
       description: galleries.description,
       musicUrl: galleries.musicUrl,
       musicTitle: galleries.musicTitle,
+      // Solo la presenza del blob: in elenco non vanno caricati i file audio.
+      hasUploadedMusic: sql<boolean>`("galleries"."music_data" is not null)`,
       createdAt: galleries.createdAt,
       // Le colonne vanno qualificate a mano: nelle sottoquery correlate un
       // `"id"` non qualificato verrebbe risolto sulla tabella interna
@@ -48,12 +73,35 @@ export async function listGalleries(): Promise<GalleryDTO[]> {
     .from(galleries)
     .orderBy(desc(galleries.createdAt));
 
-  return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    description: r.description,
+    musicTitle: r.musicTitle,
+    ...musicFields(r.id, r.musicUrl, r.hasUploadedMusic),
+    createdAt: r.createdAt.toISOString(),
+    photoCount: r.photoCount,
+    coverId: r.coverId,
+  }));
 }
 
 export async function getGalleryDetail(id: number): Promise<GalleryDetailDTO | null> {
   await ensureSchema();
-  const [g] = await db.select().from(galleries).where(eq(galleries.id, id)).limit(1);
+  // Niente `music_data` nella select: basterebbe caricare fino a 4 MB di audio
+  // a ogni visita della pagina; qui serve solo sapere se il file esiste.
+  const [g] = await db
+    .select({
+      id: galleries.id,
+      title: galleries.title,
+      description: galleries.description,
+      musicUrl: galleries.musicUrl,
+      musicTitle: galleries.musicTitle,
+      hasUploadedMusic: sql<boolean>`("music_data" is not null)`,
+      createdAt: galleries.createdAt,
+    })
+    .from(galleries)
+    .where(eq(galleries.id, id))
+    .limit(1);
   if (!g) return null;
 
   const rows = await db
@@ -66,8 +114,8 @@ export async function getGalleryDetail(id: number): Promise<GalleryDetailDTO | n
     id: g.id,
     title: g.title,
     description: g.description,
-    musicUrl: g.musicUrl,
     musicTitle: g.musicTitle,
+    ...musicFields(g.id, g.musicUrl, g.hasUploadedMusic),
     createdAt: g.createdAt.toISOString(),
     photos: rows.map((p) => ({ ...p, url: photoUrl(p.id) })),
   };
