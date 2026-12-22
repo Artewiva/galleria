@@ -102,6 +102,7 @@ const SCHEMA_STATEMENTS = [
      "music_title" text default '' not null,
      "music_data" bytea,
      "music_mime" text default '' not null,
+     "password_hash" text,
      "created_at" timestamp with time zone default now() not null
    )`,
   `create table if not exists "photos" (
@@ -130,6 +131,7 @@ async function hasSchema() {
 const ADDITIVE_STATEMENTS = [
   `alter table "galleries" add column if not exists "music_data" bytea`,
   `alter table "galleries" add column if not exists "music_mime" text default '' not null`,
+  `alter table "galleries" add column if not exists "password_hash" text`,
 ];
 
 async function createSchemaIfMissing() {

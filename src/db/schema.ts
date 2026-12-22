@@ -17,6 +17,9 @@ export const galleries = pgTable("galleries", {
   // `/api/galleries/[id]/music` e `musicUrl` resta vuoto.
   musicData: bytea("music_data"),
   musicMime: text("music_mime").notNull().default(""),
+  // Hash scrypt della password di accesso (`scrypt$<salt>$<hash>`). Quando è
+  // `null` o vuoto la galleria è pubblica.
+  passwordHash: text("password_hash"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

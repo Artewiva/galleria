@@ -1,5 +1,6 @@
 import { databaseUnavailableResponse, db, ensureSchema, isDatabaseConfigured } from "@/db";
 import { galleries, photos } from "@/db/schema";
+import { hasGalleryAccessFromRequest, lockedGalleryResponse } from "@/lib/galleryAuth";
 import { eq, sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -20,8 +21,15 @@ export async function POST(request: Request, ctx: Ctx) {
   if (!isDatabaseConfigured()) return databaseUnavailableResponse();
   await ensureSchema();
 
-  const [exists] = await db.select({ id: galleries.id }).from(galleries).where(eq(galleries.id, galleryId)).limit(1);
+  const [exists] = await db
+    .select({ id: galleries.id, title: galleries.title, passwordHash: galleries.passwordHash })
+    .from(galleries)
+    .where(eq(galleries.id, galleryId))
+    .limit(1);
   if (!exists) return Response.json({ error: "Galleria non trovata" }, { status: 404 });
+  if (!hasGalleryAccessFromRequest(request, exists.id, exists.passwordHash)) {
+    return lockedGalleryResponse({ id: exists.id, title: exists.title });
+  }
 
   const form = await request.formData().catch(() => null);
   if (!form) return Response.json({ error: "Richiesta non valida" }, { status: 400 });
