@@ -4,6 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GalleryDetailDTO, PhotoDTO } from "@/lib/galleries";
+import {
+  MAX_MUSIC_BYTES,
+  detectAudioMime,
+  formatAudioTime,
+  musicUrlError,
+  titleFromFileName,
+} from "@/lib/music";
 
 export default function GalleryView({ gallery }: { gallery: GalleryDetailDTO }) {
   const router = useRouter();
@@ -157,7 +164,11 @@ export default function GalleryView({ gallery }: { gallery: GalleryDetailDTO }) 
         </div>
 
         <aside className="space-y-6">
-          <MusicPanel gallery={gallery} onSaved={() => router.refresh()} />
+          <MusicPanel
+            key={`${gallery.musicUrl}|${gallery.musicTitle}|${gallery.hasUploadedMusic}`}
+            gallery={gallery}
+            onSaved={() => router.refresh()}
+          />
         </aside>
       </div>
 
@@ -240,8 +251,20 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
   const [name, setName] = useState(gallery.musicTitle);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const audioFileRef = useRef<HTMLInputElement>(null);
+
+  // I campi si risincronizzano da soli dopo salvataggio/upload: il pannello è
+  // montato con una `key` sui valori salvati (vedi sotto), quindi dopo il
+  // refresh si rimonta con lo stato nuovo.
+
+  // Avviso immediato mentre si incolla l'indirizzo: se è la pagina del brano
+  // (es. Pixabay) lo diciamo subito, invece di salvare un player muto.
+  const urlHint = url.trim() ? musicUrlError(url) : null;
 
   async function save(nextUrl: string, nextName: string) {
+    const validationError = musicUrlError(nextUrl);
+    if (validationError) return setError(validationError);
     setError(null);
     setSaving(true);
     const res = await fetch(`/api/galleries/${gallery.id}`, {
@@ -252,6 +275,27 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
     const data = await res.json().catch(() => ({}));
     setSaving(false);
     if (!res.ok) return setError(data.error ?? "Errore nel salvataggio");
+    onSaved();
+  }
+
+  async function uploadAudio(file: File) {
+    setError(null);
+    if (!detectAudioMime(file.name, file.type)) {
+      return setError("Carica un file audio MP3, OGG, WAV o M4A (non un link alla pagina del brano).");
+    }
+    if (file.size > MAX_MUSIC_BYTES) {
+      return setError(
+        `${file.name} supera ${MAX_MUSIC_BYTES / (1024 * 1024)} MB: comprimilo (es. MP3 a 128 kbps) oppure usa un URL diretto a un file ospitato altrove.`,
+      );
+    }
+    setUploading(true);
+    const form = new FormData();
+    form.append("file", file);
+    form.append("title", name.trim() || titleFromFileName(file.name));
+    const res = await fetch(`/api/galleries/${gallery.id}/music`, { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    setUploading(false);
+    if (!res.ok) return setError(data.error ?? "Errore nel caricamento del file audio");
     onSaved();
   }
 
@@ -275,25 +319,66 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
             className="w-full rounded-lg border border-[#e0d8c8] bg-[#fbfaf7] px-3 py-2 text-sm outline-none focus:border-[#9a7b4f]"
           />
         </label>
+
+        {/* Upload diretto: è il modo affidabile per i brani scaricati da siti
+            come Pixabay, dove il link alla pagina non è riproducibile. */}
+        <div>
+          <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-[#5d5850]">
+            File audio (consigliato)
+          </span>
+          <input
+            ref={audioFileRef}
+            type="file"
+            accept="audio/*,.mp3,.ogg,.oga,.wav,.m4a,.aac,.flac,.opus"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file && !uploading) uploadAudio(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            onClick={() => audioFileRef.current?.click()}
+            disabled={uploading}
+            className="w-full rounded-lg border-2 border-dashed border-[#d6cbb6] px-3 py-3 text-sm text-[#5d5850] transition hover:border-[#9a7b4f] hover:bg-[#fbf7ee] disabled:opacity-50"
+          >
+            {uploading ? "Caricamento del brano…" : "⇪ Carica un file MP3 / OGG dal tuo dispositivo"}
+          </button>
+          <p className="mt-1 text-xs text-[#8a8378]">
+            Scarica l&apos;MP3 dalla pagina del brano (es. pulsante Download su Pixabay) e caricalo qui · max{" "}
+            {MAX_MUSIC_BYTES / (1024 * 1024)} MB
+          </p>
+        </div>
+
         <label className="block">
-          <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-[#5d5850]">URL audio (MP3 / OGG)</span>
+          <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-[#5d5850]">
+            …oppure URL diretto al file (MP3 / OGG)
+          </span>
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://…/brano.mp3"
-            className="w-full rounded-lg border border-[#e0d8c8] bg-[#fbfaf7] px-3 py-2 text-sm outline-none focus:border-[#9a7b4f]"
+            className={`w-full rounded-lg border bg-[#fbfaf7] px-3 py-2 text-sm outline-none focus:border-[#9a7b4f] ${
+              urlHint ? "border-red-300" : "border-[#e0d8c8]"
+            }`}
           />
+          {urlHint && <span className="mt-1 block text-xs leading-relaxed text-red-700">{urlHint}</span>}
+          {!urlHint && (
+            <span className="mt-1 block text-xs text-[#8a8378]">
+              Deve finire con .mp3/.ogg: il link della pagina (Pixabay, YouTube, Spotify) non funziona.
+            </span>
+          )}
         </label>
         {error && <p className="text-sm text-red-700">{error}</p>}
         <div className="flex gap-2">
           <button
             onClick={() => save(url.trim(), name.trim())}
-            disabled={saving}
+            disabled={saving || uploading}
             className="flex-1 rounded-full bg-[#1d1b18] py-2 text-sm text-white transition hover:bg-[#9a7b4f] disabled:opacity-50"
           >
             {saving ? "Salvataggio…" : "Salva musica"}
           </button>
-          {gallery.musicUrl && (
+          {gallery.hasMusic && (
             <button
               onClick={() => {
                 setUrl("");
@@ -308,20 +393,80 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
         </div>
       </div>
 
-      {gallery.musicUrl && (
-        <div className="mt-5 border-t border-[#efe9dd] pt-5">
-          <p className="mb-2 truncate text-sm font-medium text-[#3a3631]">♪ {gallery.musicTitle || "Brano"}</p>
-          <audio controls preload="none" src={gallery.musicUrl} className="w-full" />
-        </div>
+      {gallery.hasMusic && (
+        <SavedMusicPreview gallery={gallery} key={gallery.musicSrc} />
       )}
 
       <details className="mt-5 rounded-lg bg-[#f7f3ea] p-4 text-xs leading-relaxed text-[#5d5850]">
-        <summary className="cursor-pointer font-medium text-[#3a3631]">Dove trovo musica gratuita?</summary>
+        <summary className="cursor-pointer font-medium text-[#3a3631]">Come faccio a far funzionare la musica?</summary>
         <p className="mt-2">
-          Puoi usare brani royalty-free da siti come Free Music Archive, Pixabay Music o Incompetech. Copia il link
-          diretto al file audio (che termina in .mp3 o .ogg) e incollalo qui.
+          Il link della pagina del brano <strong>non</strong> funziona: per esempio{" "}
+          <code>pixabay.com/it/music/…</code> è una pagina web, non un file, e il player resta muto a 0:00. Hai due
+          strade:
         </p>
+        <ol className="mt-2 list-decimal space-y-1 pl-4">
+          <li>
+            <strong>Carica il file (più semplice):</strong> sulla pagina del brano scarica l&apos;MP3 (su Pixabay:
+            pulsante <em>Download</em>), poi caricalo qui con il pulsante in alto.
+          </li>
+          <li>
+            <strong>Link diretto:</strong> incolla un indirizzo che termina con .mp3/.ogg, come{" "}
+            <code>cdn.pixabay.com/audio/…/brano.mp3</code>.
+          </li>
+        </ol>
+        <p className="mt-2">I link di YouTube e Spotify non possono essere usati come colonna sonora.</p>
       </details>
+    </div>
+  );
+}
+
+/**
+ * Anteprima del brano salvato, con verifica reale: carica i metadati e dice se
+ * il brano è riproducibile (con la durata) o se l'indirizzo salvato non porta
+ * a un file audio. Prima il player restava silenziosamente a 0:00 / 0:00.
+ */
+function SavedMusicPreview({ gallery }: { gallery: GalleryDetailDTO }) {
+  const [status, setStatus] = useState<"checking" | "ok" | "error">("checking");
+  const [duration, setDuration] = useState<number | null>(null);
+
+  return (
+    <div className="mt-5 border-t border-[#efe9dd] pt-5">
+      <p className="mb-2 truncate text-sm font-medium text-[#3a3631]">
+        ♪ {gallery.musicTitle || "Brano"}{" "}
+        <span className="ml-1 rounded-full bg-[#f1e9da] px-2 py-0.5 text-[11px] font-normal text-[#9a7b4f]">
+          {gallery.hasUploadedMusic ? "File caricato" : "Link esterno"}
+        </span>
+      </p>
+      <audio
+        controls
+        preload="metadata"
+        src={gallery.musicSrc}
+        className="w-full"
+        onLoadedMetadata={(e) => {
+          setDuration(e.currentTarget.duration);
+          setStatus("ok");
+        }}
+        onError={() => {
+          setDuration(null);
+          setStatus("error");
+        }}
+      />
+      {status === "checking" && <p className="mt-2 text-xs text-[#8a8378]">Verifica del brano in corso…</p>}
+      {status === "ok" && (
+        <p className="mt-2 text-xs text-emerald-800">
+          ✓ Il brano si carica correttamente{duration !== null && Number.isFinite(duration)
+            ? ` (durata ${formatAudioTime(duration)})`
+            : ""}
+          .
+        </p>
+      )}
+      {status === "error" && (
+        <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs leading-relaxed text-red-700">
+          ✕ Questo brano non si carica: l&apos;indirizzo salvato non porta a un file audio riproducibile (probabilmente
+          è il link della pagina, es. Pixabay). Scarica il file MP3 dalla pagina del brano e caricalo qui, oppure
+          incolla il link diretto che finisce con .mp3/.ogg e salva di nuovo.
+        </p>
+      )}
     </div>
   );
 }

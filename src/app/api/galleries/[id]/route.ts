@@ -1,6 +1,7 @@
-import { databaseUnavailableResponse, db, isDatabaseConfigured } from "@/db";
+import { databaseUnavailableResponse, db, ensureSchema, isDatabaseConfigured } from "@/db";
 import { galleries } from "@/db/schema";
 import { getGalleryDetail } from "@/lib/galleries";
+import { musicUrlError } from "@/lib/music";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
@@ -39,11 +40,30 @@ export async function PATCH(request: Request, ctx: Ctx) {
   if (!parsed.success) {
     return Response.json({ error: parsed.error.issues[0]?.message ?? "Dati non validi" }, { status: 400 });
   }
-  if (parsed.data.musicUrl && !/^https?:\/\//i.test(parsed.data.musicUrl)) {
-    return Response.json({ error: "L'URL della musica deve iniziare con http:// o https://" }, { status: 400 });
+  // Oltre a `http(s)://`, l'URL deve puntare al file audio vero e proprio:
+  // gli indirizzi delle pagine (Pixabay, YouTube, Spotify…) non suonano.
+  const urlError = parsed.data.musicUrl ? musicUrlError(parsed.data.musicUrl) : null;
+  if (urlError) return Response.json({ error: urlError }, { status: 400 });
+
+  await ensureSchema();
+
+  // Solo i campi davvero presenti nel payload: un `musicUrl` esplicito (anche
+  // vuoto, cioè "rimuovi musica") sostituisce il file caricato, e inviare la
+  // stringa vuota azzera entrambe le sorgenti. Modifiche a titolo/descrizione
+  // non toccano la colonna sonora.
+  const updates: Partial<typeof galleries.$inferInsert> = {};
+  if (parsed.data.title !== undefined) updates.title = parsed.data.title;
+  if (parsed.data.description !== undefined) updates.description = parsed.data.description;
+  if (parsed.data.musicTitle !== undefined) updates.musicTitle = parsed.data.musicTitle;
+  if (parsed.data.musicUrl !== undefined) {
+    updates.musicUrl = parsed.data.musicUrl;
+    updates.musicData = null;
+    updates.musicMime = "";
   }
 
-  await db.update(galleries).set(parsed.data).where(eq(galleries.id, id));
+  if (Object.keys(updates).length > 0) {
+    await db.update(galleries).set(updates).where(eq(galleries.id, id));
+  }
   return Response.json({ ok: true });
 }
 

@@ -89,9 +89,10 @@ export const db = new Proxy({} as Database, {
   },
 });
 
-// Schema iniziale, identico a `drizzle/0000_init.sql` ma idempotente: così dopo
-// aver collegato il database non serve eseguire `db:push` o incollare SQL a
-// mano. `npm run db:push` resta il modo corretto per le modifiche successive.
+// Schema iniziale, identico a `drizzle/0000_init.sql` (più le colonne della
+// colonna sonora caricata) ma idempotente: così dopo aver collegato il
+// database non serve eseguire `db:push` o incollare SQL a mano.
+// `npm run db:push` resta il modo corretto per le modifiche successive.
 const SCHEMA_STATEMENTS = [
   `create table if not exists "galleries" (
      "id" serial primary key not null,
@@ -99,6 +100,8 @@ const SCHEMA_STATEMENTS = [
      "description" text default '' not null,
      "music_url" text default '' not null,
      "music_title" text default '' not null,
+     "music_data" bytea,
+     "music_mime" text default '' not null,
      "created_at" timestamp with time zone default now() not null
    )`,
   `create table if not exists "photos" (
@@ -121,21 +124,32 @@ async function hasSchema() {
   return result.rows?.[0]?.present === true;
 }
 
+// Colonne aggiunte dopo la 0000: su un database già esistente `hasSchema`
+// trova le tabelle e le creazioni sopra non verrebbero eseguite, quindi vanno
+// applicate a parte. `ADD COLUMN IF NOT EXISTS` è idempotente.
+const ADDITIVE_STATEMENTS = [
+  `alter table "galleries" add column if not exists "music_data" bytea`,
+  `alter table "galleries" add column if not exists "music_mime" text default '' not null`,
+];
+
 async function createSchemaIfMissing() {
-  // Una sola query di controllo per processo: se le tabelle esistono non
-  // scriviamo nulla sul database.
-  if (await hasSchema()) return;
-  try {
-    for (const statement of SCHEMA_STATEMENTS) {
-      await db.execute(sql.raw(statement));
+  // Una sola esecuzione per processo (vedi `schemaPromise`): se le tabelle
+  // esistono già, creazione/scritture extra vengono saltate.
+  if (!(await hasSchema())) {
+    try {
+      for (const statement of SCHEMA_STATEMENTS) {
+        await db.execute(sql.raw(statement));
+      }
+      console.info("Schema iniziale creato (tabelle galleries e photos).");
+    } catch (error) {
+      // Se due istanze creano le tabelle insieme, una delle due può fallire: se
+      // ora lo schema c'è, per noi è comunque un successo.
+      if (!(await hasSchema().catch(() => false))) throw error;
     }
-  } catch (error) {
-    // Se due istanze creano le tabelle insieme, una delle due può fallire: se
-    // ora lo schema c'è, per noi è comunque un successo.
-    if (await hasSchema().catch(() => false)) return;
-    throw error;
   }
-  console.info("Schema iniziale creato (tabelle galleries e photos).");
+  for (const statement of ADDITIVE_STATEMENTS) {
+    await db.execute(sql.raw(statement));
+  }
 }
 
 /**

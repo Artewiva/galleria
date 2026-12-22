@@ -12,6 +12,11 @@ export const galleries = pgTable("galleries", {
   description: text("description").notNull().default(""),
   musicUrl: text("music_url").notNull().default(""),
   musicTitle: text("music_title").notNull().default(""),
+  // File audio caricato direttamente (alternative all'URL esterno): quando
+  // `musicData` è presente la colonna sonora viene servita da
+  // `/api/galleries/[id]/music` e `musicUrl` resta vuoto.
+  musicData: bytea("music_data"),
+  musicMime: text("music_mime").notNull().default(""),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

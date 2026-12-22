@@ -17,9 +17,14 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
   const [showUi, setShowUi] = useState(true);
   const [started, setStarted] = useState(false);
   const [progressKey, setProgressKey] = useState(0);
+  // `null` = nessun problema; gli altri valori descrivono perché la musica
+  // non si sente, così il problema è visibile invece di uno slideshow muto.
+  const [musicProblem, setMusicProblem] = useState<"blocked" | "unavailable" | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const hasMusic = Boolean(gallery.musicUrl);
+  // Sorgente riproducibile: URL esterno diretto oppure file caricato.
+  const musicSrc = gallery.musicSrc;
+  const hasMusic = Boolean(musicSrc);
 
   const next = useCallback(() => {
     setIndex((i) => (total ? (i + 1) % total : 0));
@@ -55,9 +60,18 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
   useEffect(() => {
     const a = audioRef.current;
     if (!a || !hasMusic) return;
-    if (playing && musicOn) a.play().catch(() => {});
-    else a.pause();
-  }, [playing, musicOn, hasMusic]);
+    if (playing && musicOn) {
+      // Niente catch silenzioso: se il browser blocca l'avvio o il file non
+      // si carica, mostriamo l'avviso nei controlli.
+      a.play().catch((error: unknown) => {
+        const name = error instanceof DOMException ? error.name : "";
+        if (name === "AbortError") return; // interrotto da pause()/un nuovo play(): normale
+        setMusicProblem(name === "NotAllowedError" ? "blocked" : "unavailable");
+      });
+    } else {
+      a.pause();
+    }
+  }, [playing, musicOn, hasMusic, musicSrc]);
 
   // Nascondi i controlli dopo inattività
   const wake = useCallback(() => {
@@ -228,6 +242,27 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
           {hasMusic && (
             <>
               <span className="mx-1 hidden h-6 w-px bg-white/15 md:block" />
+              {musicProblem && (
+                <button
+                  onClick={() => {
+                    // Riprova da capo: ricarica la sorgente e tenta di nuovo.
+                    setMusicProblem(null);
+                    const a = audioRef.current;
+                    if (a) {
+                      a.load();
+                      a.play().catch(() => setMusicProblem("unavailable"));
+                    }
+                  }}
+                  className="rounded-full bg-red-500/20 px-3 py-2 text-red-200 transition hover:bg-red-500/30"
+                  title={
+                    musicProblem === "blocked"
+                      ? "Il browser ha bloccato l'avvio automatico della musica: premi qui (o ▶) per riprovare."
+                      : "Il brano salvato non si carica: probabilmente è il link della pagina (es. Pixabay), non il file audio. Torna alla galleria e carica il file MP3 o incolla il link diretto (.mp3/.ogg)."
+                  }
+                >
+                  ♪ {musicProblem === "blocked" ? "Musica bloccata" : "Musica non disponibile"}
+                </button>
+              )}
               <button
                 onClick={() => setMusicOn((m) => !m)}
                 className={`rounded-full px-4 py-2 transition ${musicOn ? "bg-white/15" : "bg-white/5 text-white/50"}`}
@@ -245,7 +280,16 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
                 className="w-24 accent-[#c9a86a]"
                 aria-label="Volume"
               />
-              <audio ref={audioRef} src={gallery.musicUrl} loop preload="auto" />
+              <audio
+                key={musicSrc}
+                ref={audioRef}
+                src={musicSrc}
+                loop
+                preload="auto"
+                onLoadedMetadata={() => setMusicProblem(null)}
+                onCanPlay={() => setMusicProblem(null)}
+                onError={() => setMusicProblem("unavailable")}
+              />
             </>
           )}
 
@@ -274,7 +318,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
             <p className="font-serif text-4xl italic">{gallery.title}</p>
             <p className="mt-4 text-sm uppercase tracking-[0.3em] text-white/60">
               Clicca o premi spazio per iniziare
-              {hasMusic ? " · con musica" : ""}
+              {hasMusic ? (musicProblem === "unavailable" ? " · musica non disponibile" : " · con musica") : ""}
             </p>
           </div>
         </div>

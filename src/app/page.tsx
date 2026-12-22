@@ -83,7 +83,7 @@ export default async function HomePage() {
                 <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent p-5 pt-16 text-white">
                   <span className="text-xs uppercase tracking-[0.2em] text-white/80">
                     {g.photoCount} {g.photoCount === 1 ? "foto" : "foto"}
-                    {g.musicUrl ? " · ♪ con musica" : ""}
+                    {g.hasMusic ? " · ♪ con musica" : ""}
                   </span>
                 </div>
               </div>
