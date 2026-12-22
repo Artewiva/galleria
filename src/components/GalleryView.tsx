@@ -1,8 +1,9 @@
 "use client";
 
+import { EyeIcon, EyeOffIcon, LockIcon, UnlockIcon } from "@/components/Icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { GalleryDetailDTO, PhotoDTO } from "@/lib/galleries";
 import {
   MAX_MUSIC_BYTES,
@@ -59,6 +60,11 @@ export default function GalleryView({ gallery }: { gallery: GalleryDetailDTO }) 
     router.refresh();
   }
 
+  async function lockGallery() {
+    await fetch(`/api/galleries/${gallery.id}/lock`, { method: "POST" });
+    router.refresh();
+  }
+
   return (
     <main className="mx-auto max-w-7xl px-6 py-12">
       <Link href="/" className="text-sm text-[#8a8378] hover:text-[#1d1b18]">← Tutte le gallerie</Link>
@@ -76,6 +82,15 @@ export default function GalleryView({ gallery }: { gallery: GalleryDetailDTO }) 
           >
             ▶ Avvia slideshow
           </Link>
+          {gallery.isProtected && (
+            <button
+              onClick={lockGallery}
+              className="inline-flex items-center gap-2 rounded-full border border-[#e0d8c8] px-5 py-3 text-sm text-[#4a4640] transition hover:border-[#9a7b4f] hover:bg-[#f1e9da]"
+            >
+              <LockIcon className="h-4 w-4 text-[#9a7b4f]" />
+              Blocca
+            </button>
+          )}
           <button
             onClick={deleteGallery}
             className="rounded-full border border-[#e0d8c8] px-5 py-3 text-sm text-[#8a3b2e] transition hover:bg-red-50"
@@ -169,6 +184,11 @@ export default function GalleryView({ gallery }: { gallery: GalleryDetailDTO }) 
             gallery={gallery}
             onSaved={() => router.refresh()}
           />
+          <AccessPanel
+            gallery={gallery}
+            onSaved={() => router.refresh()}
+            onLock={lockGallery}
+          />
         </aside>
       </div>
 
@@ -234,9 +254,16 @@ function EditableInfo({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved
 
   return (
     <div className="max-w-2xl">
-      <p className="text-xs uppercase tracking-[0.3em] text-[#9a7b4f]">
-        {gallery.photos.length} {gallery.photos.length === 1 ? "fotografia" : "fotografie"}
-      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-xs uppercase tracking-[0.3em] text-[#9a7b4f]">
+          {gallery.photos.length} {gallery.photos.length === 1 ? "fotografia" : "fotografie"}
+        </p>
+        {gallery.isProtected && (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[#f1e9da] px-2.5 py-0.5 text-[11px] font-medium text-[#7e6239]">
+            <LockIcon className="h-3 w-3" /> Protetta da password
+          </span>
+        )}
+      </div>
       <h1 className="mt-3 font-serif text-5xl leading-tight text-[#1d1b18]">{gallery.title}</h1>
       {gallery.description && <p className="mt-4 text-lg leading-relaxed text-[#5d5850]">{gallery.description}</p>}
       <button onClick={() => setEditing(true)} className="mt-4 text-sm text-[#9a7b4f] underline-offset-4 hover:underline">
@@ -478,6 +505,157 @@ function SavedMusicPreview({ gallery }: { gallery: GalleryDetailDTO }) {
           ✕ Questo brano non si carica: l&apos;indirizzo salvato non porta a un file audio riproducibile (probabilmente
           è il link della pagina, es. Pixabay). Scarica il file MP3 dalla pagina del brano e caricalo qui, oppure
           incolla il link diretto che finisce con .mp3/.ogg e salva di nuovo.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function AccessPanel({
+  gallery,
+  onSaved,
+  onLock,
+}: {
+  gallery: GalleryDetailDTO;
+  onSaved: () => void;
+  onLock: () => Promise<void>;
+}) {
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  async function submitPassword(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setFeedback(null);
+    if (password.length < 4) {
+      setError("La password deve avere almeno 4 caratteri.");
+      return;
+    }
+    setSaving(true);
+    const res = await fetch(`/api/galleries/${gallery.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setSaving(false);
+    if (!res.ok) {
+      setError(data.error ?? "Errore nel salvataggio della password.");
+      return;
+    }
+    setPassword("");
+    setFeedback(gallery.isProtected ? "Password aggiornata." : "Galleria protetta da password.");
+    onSaved();
+  }
+
+  async function removePassword() {
+    if (!confirm("Rimuovere la password? La galleria tornerà visibile a chiunque.")) return;
+    setError(null);
+    setFeedback(null);
+    setSaving(true);
+    const res = await fetch(`/api/galleries/${gallery.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: null }),
+    });
+    const data = await res.json().catch(() => ({}));
+    setSaving(false);
+    if (!res.ok) {
+      setError(data.error ?? "Errore nella rimozione della password.");
+      return;
+    }
+    setFeedback("Password rimossa.");
+    onSaved();
+  }
+
+  return (
+    <div className="animate-rise rounded-2xl bg-white p-6 shadow-[0_18px_40px_-24px_rgba(29,27,24,0.3)]">
+      <div className="flex items-center gap-3">
+        <span className="grid h-10 w-10 place-items-center rounded-full bg-[#f1e9da] text-[#9a7b4f]">
+          {gallery.isProtected ? <LockIcon className="h-4 w-4" /> : <UnlockIcon className="h-4 w-4" />}
+        </span>
+        <div>
+          <h2 className="font-serif text-xl text-[#1d1b18]">Accesso</h2>
+          <p className="text-xs text-[#8a8378]">
+            {gallery.isProtected ? "Protetta da password" : "Pubblica (nessuna password)"}
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-4 text-xs leading-relaxed text-[#5d5850]">
+        {gallery.isProtected
+          ? "Solo chi conosce la password può aprire questa galleria, vedere le foto e avviare lo slideshow."
+          : "Al momento chiunque può aprire questa galleria. Imposta una password per renderla privata."}
+      </p>
+
+      <form onSubmit={submitPassword} className="mt-4 space-y-3">
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium uppercase tracking-wider text-[#5d5850]">
+            {gallery.isProtected ? "Nuova password" : "Imposta password"}
+          </span>
+          <div className="relative">
+            <input
+              type={showPassword ? "text" : "password"}
+              maxLength={128}
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Almeno 4 caratteri"
+              className="w-full rounded-lg border border-[#e0d8c8] bg-[#fbfaf7] px-3 py-2 pr-10 text-sm outline-none focus:border-[#9a7b4f]"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? "Nascondi password" : "Mostra password"}
+              className="absolute inset-y-0 right-1.5 grid w-8 place-items-center rounded text-[#8a8378] hover:text-[#1d1b18]"
+            >
+              {showPassword ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
+            </button>
+          </div>
+        </label>
+
+        {error && <p className="text-xs text-red-700">{error}</p>}
+        {feedback && <p className="text-xs text-emerald-800">✓ {feedback}</p>}
+
+        <button
+          type="submit"
+          disabled={saving || !password}
+          className="w-full rounded-full bg-[#1d1b18] py-2 text-sm text-white transition hover:bg-[#9a7b4f] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {saving
+            ? "Salvataggio…"
+            : gallery.isProtected
+              ? "Cambia password"
+              : "Proteggi con password"}
+        </button>
+      </form>
+
+      {gallery.isProtected && (
+        <div className="mt-3 flex gap-2 border-t border-[#efe9dd] pt-3">
+          <button
+            type="button"
+            onClick={onLock}
+            className="flex-1 rounded-full border border-[#e0d8c8] px-3 py-2 text-xs text-[#4a4640] transition hover:border-[#9a7b4f] hover:bg-[#f1e9da]"
+          >
+            Blocca ora
+          </button>
+          <button
+            type="button"
+            onClick={removePassword}
+            disabled={saving}
+            className="flex-1 rounded-full border border-[#e0d8c8] px-3 py-2 text-xs text-[#8a3b2e] transition hover:bg-red-50 disabled:opacity-50"
+          >
+            Rimuovi password
+          </button>
+        </div>
+      )}
+
+      {gallery.isProtected && (
+        <p className="mt-3 text-[11px] leading-relaxed text-[#8a8378]">
+          Cambiando password, chi aveva sbloccato la galleria dovrà inserirla di nuovo.
         </p>
       )}
     </div>

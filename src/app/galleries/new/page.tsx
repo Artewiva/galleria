@@ -1,5 +1,6 @@
 "use client";
 
+import { EyeIcon, EyeOffIcon, LockIcon } from "@/components/Icons";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -8,17 +9,23 @@ export default function NewGalleryPage() {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    if (password.length > 0 && password.length < 4) {
+      setError("La password deve avere almeno 4 caratteri");
+      return;
+    }
     setSaving(true);
     const res = await fetch("/api/galleries", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, description }),
+      body: JSON.stringify({ title, description, password }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -59,6 +66,37 @@ export default function NewGalleryPage() {
               placeholder="Racconta il contesto di questi scatti…"
               className="w-full resize-none rounded-xl border border-[#e0d8c8] bg-[#fbfaf7] px-4 py-3 outline-none transition focus:border-[#9a7b4f] focus:ring-4 focus:ring-[#9a7b4f]/15"
             />
+          </label>
+
+          <label className="block rounded-2xl border border-[#ebe4d6] bg-[#faf7f1] p-5">
+            <span className="mb-2 flex items-center gap-2 text-sm font-medium text-[#3a3631]">
+              <LockIcon className="h-4 w-4 text-[#9a7b4f]" />
+              Password di accesso
+              <span className="font-normal text-[#8a8378]">(opzionale)</span>
+            </span>
+            <div className="relative">
+              <input
+                type={showPassword ? "text" : "password"}
+                maxLength={128}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Lascia vuoto per una galleria pubblica"
+                className="w-full rounded-xl border border-[#e0d8c8] bg-white px-4 py-3 pr-12 outline-none transition focus:border-[#9a7b4f] focus:ring-4 focus:ring-[#9a7b4f]/15"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Nascondi password" : "Mostra password"}
+                className="absolute inset-y-0 right-2 grid w-9 place-items-center rounded-lg text-[#8a8378] transition hover:text-[#1d1b18]"
+              >
+                {showPassword ? <EyeOffIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
+              </button>
+            </div>
+            <span className="mt-2 block text-xs leading-relaxed text-[#8a8378]">
+              Se imposti una password (almeno 4 caratteri), solo chi la conosce potrà aprire questa galleria, le foto
+              e lo slideshow. Potrai cambiarla o rimuoverla in qualsiasi momento.
+            </span>
           </label>
 
           {error && <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}

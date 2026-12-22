@@ -1,5 +1,6 @@
 import { databaseUnavailableResponse, db, ensureSchema, isDatabaseConfigured } from "@/db";
 import { galleries } from "@/db/schema";
+import { hasGalleryAccessFromRequest, lockedGalleryResponse } from "@/lib/galleryAuth";
 import { MAX_MUSIC_BYTES, detectAudioMime, parseByteRange, titleFromFileName } from "@/lib/music";
 import { eq } from "drizzle-orm";
 
@@ -25,8 +26,15 @@ export async function POST(request: Request, ctx: Ctx) {
   if (!isDatabaseConfigured()) return databaseUnavailableResponse();
   await ensureSchema();
 
-  const [exists] = await db.select({ id: galleries.id }).from(galleries).where(eq(galleries.id, id)).limit(1);
+  const [exists] = await db
+    .select({ id: galleries.id, title: galleries.title, passwordHash: galleries.passwordHash })
+    .from(galleries)
+    .where(eq(galleries.id, id))
+    .limit(1);
   if (!exists) return Response.json({ error: "Galleria non trovata" }, { status: 404 });
+  if (!hasGalleryAccessFromRequest(request, exists.id, exists.passwordHash)) {
+    return lockedGalleryResponse({ id: exists.id, title: exists.title });
+  }
 
   const form = await request.formData().catch(() => null);
   if (!form) return Response.json({ error: "Richiesta non valida" }, { status: 400 });
@@ -80,11 +88,21 @@ export async function GET(request: Request, ctx: Ctx) {
   await ensureSchema();
 
   const [row] = await db
-    .select({ data: galleries.musicData, mime: galleries.musicMime })
+    .select({
+      id: galleries.id,
+      title: galleries.title,
+      passwordHash: galleries.passwordHash,
+      data: galleries.musicData,
+      mime: galleries.musicMime,
+    })
     .from(galleries)
     .where(eq(galleries.id, id))
     .limit(1);
-  if (!row?.data) return new Response("Nessuna musica caricata", { status: 404 });
+  if (!row) return new Response("Not found", { status: 404 });
+  if (!hasGalleryAccessFromRequest(request, row.id, row.passwordHash)) {
+    return lockedGalleryResponse({ id: row.id, title: row.title });
+  }
+  if (!row.data) return new Response("Nessuna musica caricata", { status: 404 });
 
   const data = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data as unknown as Uint8Array);
   const size = data.length;
