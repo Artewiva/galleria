@@ -57,21 +57,33 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
     a.volume = volume;
   }, [volume]);
 
-  useEffect(() => {
+  // Avvia la musica. Va chiamato, quando possibile, dentro il gestore del
+  // click/tasto: Safari (e i contesti con politiche di autoplay strette)
+  // accettano `play()` solo se nasce direttamente dal gesto dell'utente,
+  // mentre un `play()` lanciato in un effetto post-render viene bloccato e
+  // lo slideshow resta muto. Gli errori non sono ingoiati: li mostriamo nei
+  // controlli («Musica bloccata» / «Musica non disponibile»).
+  const tryPlayMusic = useCallback(() => {
     const a = audioRef.current;
-    if (!a || !hasMusic) return;
-    if (playing && musicOn) {
-      // Niente catch silenzioso: se il browser blocca l'avvio o il file non
-      // si carica, mostriamo l'avviso nei controlli.
-      a.play().catch((error: unknown) => {
-        const name = error instanceof DOMException ? error.name : "";
-        if (name === "AbortError") return; // interrotto da pause()/un nuovo play(): normale
-        setMusicProblem(name === "NotAllowedError" ? "blocked" : "unavailable");
-      });
-    } else {
-      a.pause();
-    }
-  }, [playing, musicOn, hasMusic, musicSrc]);
+    if (!a) return;
+    a.play().catch((error: unknown) => {
+      const name = error instanceof DOMException ? error.name : "";
+      if (name === "AbortError") return; // interrotto da pause()/un nuovo play(): normale
+      setMusicProblem(name === "NotAllowedError" ? "blocked" : "unavailable");
+    });
+  }, []);
+
+  const pauseMusic = useCallback(() => {
+    audioRef.current?.pause();
+  }, []);
+
+  // Rete di sicurezza: se cambia la sorgente mentre si suona, riparte; gli
+  // avvii normali passano dai gestori (click/tasto) qui sotto.
+  useEffect(() => {
+    if (!hasMusic) return;
+    if (playing && musicOn) tryPlayMusic();
+    else pauseMusic();
+  }, [playing, musicOn, hasMusic, musicSrc, tryPlayMusic, pauseMusic]);
 
   // Nascondi i controlli dopo inattività
   const wake = useCallback(() => {
@@ -89,19 +101,31 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
     };
   }, [wake]);
 
-  const start = useCallback(() => {
-    setStarted(true);
-    setPlaying(true);
-    setProgressKey((k) => k + 1);
-  }, []);
+  // Play/pausa: la musica parte qui, nel gesto (click, tocco o spazio),
+  // così anche Safari — che blocca i `play()` post-render — la fa partire.
+  const togglePlay = useCallback(() => {
+    if (!started) {
+      setStarted(true);
+      setPlaying(true);
+      setProgressKey((k) => k + 1);
+      if (musicOn) tryPlayMusic();
+      return;
+    }
+    const nextPlaying = !playing;
+    setPlaying(nextPlaying);
+    if (nextPlaying) {
+      if (musicOn) tryPlayMusic();
+    } else {
+      pauseMusic();
+    }
+  }, [started, playing, musicOn, tryPlayMusic, pauseMusic]);
 
   // Scorciatoie da tastiera
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === " ") {
         e.preventDefault();
-        if (!started) start();
-        else setPlaying((p) => !p);
+        togglePlay();
       }
       if (e.key === "ArrowRight") next();
       if (e.key === "ArrowLeft") prev();
@@ -114,7 +138,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [started, start, next, prev, gallery.id]);
+  }, [togglePlay, next, prev, gallery.id]);
 
   if (total === 0) {
     return (
@@ -136,7 +160,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
       className="fixed inset-0 z-[60] overflow-hidden bg-[#0a0909] text-white select-none"
       onMouseMove={wake}
       onTouchStart={wake}
-      onClick={() => (started ? setPlaying((p) => !p) : start())}
+      onClick={togglePlay}
       style={{ cursor: showUi ? "default" : "none" }}
     >
       {/* Sfondo sfocato */}
@@ -211,7 +235,7 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
         <div className="flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/10 bg-black/55 px-4 py-2 text-sm shadow-2xl backdrop-blur-xl md:gap-4">
           <Btn onClick={prev} label="Precedente">‹</Btn>
           <button
-            onClick={() => (started ? setPlaying((p) => !p) : start())}
+            onClick={togglePlay}
             className="grid h-12 w-12 place-items-center rounded-full bg-[#c9a86a] text-xl text-[#0a0909] transition hover:scale-105"
             aria-label={playing ? "Pausa" : "Riproduci"}
           >
@@ -245,13 +269,11 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
               {musicProblem && (
                 <button
                   onClick={() => {
-                    // Riprova da capo: ricarica la sorgente e tenta di nuovo.
+                    // Riprova da capo, dentro il click: ricarica la sorgente
+                    // e tenta di nuovo (è un gesto utente, quindi ammesso).
                     setMusicProblem(null);
-                    const a = audioRef.current;
-                    if (a) {
-                      a.load();
-                      a.play().catch(() => setMusicProblem("unavailable"));
-                    }
+                    audioRef.current?.load();
+                    tryPlayMusic();
                   }}
                   className="rounded-full bg-red-500/20 px-3 py-2 text-red-200 transition hover:bg-red-500/30"
                   title={
@@ -264,7 +286,13 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
                 </button>
               )}
               <button
-                onClick={() => setMusicOn((m) => !m)}
+                onClick={() => {
+                  const nextMusicOn = !musicOn;
+                  setMusicOn(nextMusicOn);
+                  // Anche qui: partenza dentro il click, non nell'effetto.
+                  if (nextMusicOn && playing) tryPlayMusic();
+                  else if (!nextMusicOn) pauseMusic();
+                }}
                 className={`rounded-full px-4 py-2 transition ${musicOn ? "bg-white/15" : "bg-white/5 text-white/50"}`}
                 aria-label="Musica"
               >
@@ -287,7 +315,12 @@ export default function SlideshowPlayer({ gallery }: { gallery: GalleryDetailDTO
                 loop
                 preload="auto"
                 onLoadedMetadata={() => setMusicProblem(null)}
-                onCanPlay={() => setMusicProblem(null)}
+                onCanPlay={(e) => {
+                  setMusicProblem(null);
+                  // Se la sorgente è (ri)caricata mentre lo slideshow gira,
+                  // la musica deve ripartire da sola.
+                  if (playing && musicOn && e.currentTarget.paused) tryPlayMusic();
+                }}
                 onError={() => setMusicProblem("unavailable")}
               />
             </>

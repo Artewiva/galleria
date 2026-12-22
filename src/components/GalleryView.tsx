@@ -262,15 +262,22 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
   // (es. Pixabay) lo diciamo subito, invece di salvare un player muto.
   const urlHint = url.trim() ? musicUrlError(url) : null;
 
-  async function save(nextUrl: string, nextName: string) {
+  async function save(nextUrl: string, nextName: string, remove = false) {
     const validationError = musicUrlError(nextUrl);
     if (validationError) return setError(validationError);
     setError(null);
     setSaving(true);
+    // Inviano `musicUrl` solo quando l'utente vuole davvero impostare (o, con
+    // Rimuovi, azzerare) la sorgente esterna. Se il campo URL è vuoto e si
+    // preme Salva — magari subito dopo aver caricato un file — va salvato
+    // solo il titolo: altrimenti il salvataggio cancellerebbe il file appena
+    // caricato, lasciando lo slideshow senza musica.
+    const payload: { musicUrl?: string; musicTitle: string } =
+      remove || nextUrl ? { musicUrl: nextUrl, musicTitle: nextName } : { musicTitle: nextName };
     const res = await fetch(`/api/galleries/${gallery.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ musicUrl: nextUrl, musicTitle: nextName }),
+      body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
     setSaving(false);
@@ -383,7 +390,7 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
               onClick={() => {
                 setUrl("");
                 setName("");
-                save("", "");
+                save("", "", true);
               }}
               className="rounded-full border border-[#e0d8c8] px-4 py-2 text-sm text-[#8a3b2e] hover:bg-red-50"
             >
@@ -391,6 +398,12 @@ function MusicPanel({ gallery, onSaved }: { gallery: GalleryDetailDTO; onSaved: 
             </button>
           )}
         </div>
+        {gallery.hasUploadedMusic && !url.trim() && (
+          <p className="text-xs leading-relaxed text-[#8a8378]">
+            Il file caricato è la colonna sonora dello slideshow: “Salva musica” aggiorna solo il titolo. Per toglierlo
+            usa <strong>Rimuovi</strong>; per sostituirlo con un link, incolla l&apos;URL qui sopra e salva.
+          </p>
+        )}
       </div>
 
       {gallery.hasMusic && (
