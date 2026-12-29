@@ -14,7 +14,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="it">
       <body className="min-h-screen bg-[#f6f3ee] text-[#1d1b18] antialiased">
         <header className="sticky top-0 z-40 border-b border-[#e4ddd0] bg-[#f6f3ee]/85 backdrop-blur">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-2">
             <Link href="/" aria-label="Gallerie Fotografiche — pagina iniziale" className="group shrink-0">
               <Image
                 src="/logo-gallerie-fotografiche.png"
@@ -22,7 +22,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                 width={475}
                 height={524}
                 priority
-                className="h-14 w-auto transition duration-300 group-hover:opacity-85 sm:h-16"
+                className="h-16 w-auto transition duration-300 group-hover:opacity-85 sm:h-20"
               />
             </Link>
             <nav className="flex items-center gap-2 text-sm">
@@ -45,7 +45,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             alt="Gallerie Fotografiche"
             width={475}
             height={524}
-            className="mx-auto h-24 w-auto"
+            className="mx-auto h-28 w-auto"
           />
           <p className="mt-5 text-xs uppercase tracking-[0.2em] text-[#8a8378]">
             Gallerie Fotografiche · Le tue immagini, con ritmo

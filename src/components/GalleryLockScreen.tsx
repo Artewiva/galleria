@@ -1,6 +1,7 @@
 "use client";
 
 import { EyeIcon, EyeOffIcon, LockIcon } from "@/components/Icons";
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -78,6 +79,29 @@ export default function GalleryLockScreen({
               : "bg-white shadow-[0_30px_70px_-30px_rgba(29,27,24,0.25)]"
           }`}
         >
+          {/* Logo del sito: completo su fondo chiaro, solo il simbolo dorato su fondo scuro */}
+          <div className="mb-7 flex justify-center">
+            {isDark ? (
+              <Image
+                src="/logo-emblem.png"
+                alt="Gallerie Fotografiche"
+                width={512}
+                height={512}
+                priority
+                className="h-20 w-auto"
+              />
+            ) : (
+              <Image
+                src="/logo-gallerie-fotografiche.png"
+                alt="Gallerie Fotografiche"
+                width={475}
+                height={524}
+                priority
+                className="h-28 w-auto"
+              />
+            )}
+          </div>
+
           <div className="flex items-center gap-3">
             <span
               className={`grid h-11 w-11 place-items-center rounded-full ${
